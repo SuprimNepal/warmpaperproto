@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-cream: #FAF6F0;
+    --bg-surface: #FFFFFF;
+    --bg-card: #FFFFFF;
+    --border-sand: #EBE4D8;
+    --border-subtle: #F3EDE4;
+    --accent-amber: #F5A623;
+    --accent-amber-hover: #EAA023;
+    --accent-amber-active: #D98200;
+    --accent-amber-subtle: #FEF6E8;
+    --text-charcoal: #2D261E;
+    --text-muted: #6E6559;
+    --text-subtle: #9C9184;
+
+    /* Badges */
+    --badge-pdf: #E53935;
+    --badge-word: #1E88E5;
+    --badge-excel: #43A047;
+    --badge-ppt: #FB8C00;
+    --badge-media: #8E24AA;
+  }
+
+  body {
+    background-color: var(--bg-cream);
+    color: var(--text-charcoal);
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Warm Paper Shadows */
+.warm-shadow-sm {
+  box-shadow: 0 1px 3px rgba(139, 115, 85, 0.08), 0 1px 2px rgba(139, 115, 85, 0.04);
+}
+
+.warm-shadow-md {
+  box-shadow: 0 4px 12px rgba(139, 115, 85, 0.08), 0 2px 4px rgba(139, 115, 85, 0.04);
+}
+
+.warm-shadow-lg {
+  box-shadow: 0 10px 25px rgba(139, 115, 85, 0.10), 0 4px 10px rgba(139, 115, 85, 0.05);
+}
+
+.warm-glow {
+  box-shadow: 0 0 20px rgba(245, 166, 35, 0.35);
+}
+
+/* Custom Paper Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #FAF6F0;
+}
+::-webkit-scrollbar-thumb {
+  background: #E0D7C9;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #C8BEAE;
+}
+
