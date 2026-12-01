@@ -158,3 +158,4 @@ Below are the comprehensive evaluations across the 7 critical engineering domain
    - TLS 1.3 in transit with strict HSTS.
    - Granular RBAC/ABAC enforced at the API gateway layer on every request.
 4. **Testing & Verification:** OWASP Top 10 automated security scans; k6 API performance tests verifying sub-50ms p95 response time at 1,000 requests per second.
+

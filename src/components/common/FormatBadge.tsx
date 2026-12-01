@@ -1,5 +1,4 @@
 import React from 'react';
-import { FileText, FileSpreadsheet, Presentation, Image as ImageIcon, FileCode, File } from 'lucide-react';
 import type { DocumentFormat } from '../../types/document';
 
 interface FormatBadgeProps {
@@ -10,67 +9,40 @@ interface FormatBadgeProps {
 
 export const FormatBadge: React.FC<FormatBadgeProps> = ({ format, size = 'md', showLabel = false }) => {
   const sizeClasses = {
-    sm: 'w-7 h-7 text-xs rounded-md',
+    sm: 'w-7 h-7 text-[10px] rounded-md',
     md: 'w-9 h-9 text-xs rounded-lg',
     lg: 'w-12 h-12 text-sm rounded-xl',
-  };
-
-  const iconSizes = {
-    sm: 14,
-    md: 18,
-    lg: 24,
   };
 
   const getFormatDetails = () => {
     switch (format) {
       case 'pdf':
-        return {
-          bg: 'bg-[#E53935]',
-          label: 'PDF',
-          icon: FileText,
-          lightBg: 'bg-[#FDE8E8]',
-          textColor: 'text-[#E53935]',
-        };
+        return { bg: 'bg-[#E53935]', label: 'PDF', textColor: 'text-[#E53935]' };
       case 'docx':
-        return {
-          bg: 'bg-[#1E88E5]',
-          label: 'W',
-          icon: FileText,
-          lightBg: 'bg-[#E3F2FD]',
-          textColor: 'text-[#1E88E5]',
-        };
+      case 'doc':
+      case 'odt':
+      case 'rtf':
+        return { bg: 'bg-[#1E88E5]', label: format === 'docx' || format === 'doc' ? 'W' : format.toUpperCase(), textColor: 'text-[#1E88E5]' };
       case 'xlsx':
-        return {
-          bg: 'bg-[#43A047]',
-          label: 'X',
-          icon: FileSpreadsheet,
-          lightBg: 'bg-[#E8F5E9]',
-          textColor: 'text-[#43A047]',
-        };
+      case 'xls':
+      case 'ods':
+      case 'csv':
+        return { bg: 'bg-[#43A047]', label: format === 'csv' ? 'CSV' : 'X', textColor: 'text-[#43A047]' };
       case 'pptx':
-        return {
-          bg: 'bg-[#FB8C00]',
-          label: 'P',
-          icon: Presentation,
-          lightBg: 'bg-[#FFF3E0]',
-          textColor: 'text-[#FB8C00]',
-        };
+      case 'ppt':
+      case 'odp':
+        return { bg: 'bg-[#FB8C00]', label: 'P', textColor: 'text-[#FB8C00]' };
+      case 'jpg':
+      case 'jpeg':
+      case 'png':
+      case 'webp':
+      case 'tiff':
       case 'image':
-        return {
-          bg: 'bg-[#8E24AA]',
-          label: 'IMG',
-          icon: ImageIcon,
-          lightBg: 'bg-[#F3E5F5]',
-          textColor: 'text-[#8E24AA]',
-        };
+        return { bg: 'bg-[#8E24AA]', label: 'IMG', textColor: 'text-[#8E24AA]' };
+      case 'html':
+        return { bg: 'bg-[#00897B]', label: 'HTML', textColor: 'text-[#00897B]' };
       default:
-        return {
-          bg: 'bg-[#6E6559]',
-          label: 'DOC',
-          icon: File,
-          lightBg: 'bg-[#F3EDE4]',
-          textColor: 'text-[#6E6559]',
-        };
+        return { bg: 'bg-[#6E6559]', label: 'TXT', textColor: 'text-[#6E6559]' };
     }
   };
 
@@ -84,11 +56,10 @@ export const FormatBadge: React.FC<FormatBadgeProps> = ({ format, size = 'md', s
         <span>{details.label}</span>
       </div>
       {showLabel && (
-        <span className={`font-semibold capitalize text-xs ${details.textColor}`}>
-          {format.toUpperCase()}
+        <span className={`font-semibold uppercase text-xs ${details.textColor}`}>
+          {format}
         </span>
       )}
     </div>
   );
 };
-

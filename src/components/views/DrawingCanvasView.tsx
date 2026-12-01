@@ -1,26 +1,19 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { PinMarker } from '../common/PinMarker';
-import { RadialToolDial } from '../common/RadialToolDial';
+import { PdfViewerCanvas } from '../common/PdfViewerCanvas';
+import { AiAssistantModal } from '../common/AiAssistantModal';
 import {
-  ArrowLeft,
-  Layers,
-  Ruler,
-  Compass,
   MapPin,
-  Eye,
-  EyeOff,
-  Lock,
-  Unlock,
-  Sparkles,
-  RotateCw,
-  Maximize2,
-  ZoomIn,
-  ZoomOut,
-  Sliders,
-  CheckCircle,
-  Plus,
+  MessageSquare,
+  Send,
+  Paperclip,
+  GitCompare,
+  Upload,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
+import type { TaskPin } from '../../types/task';
+import { saveBlob } from '../../services/storage';
 
 export const DrawingCanvasView: React.FC = () => {
   const {
@@ -28,362 +21,390 @@ export const DrawingCanvasView: React.FC = () => {
     selectedProject,
     selectedSheet,
     setSelectedSheet,
-    activeRevision,
-    setActiveRevision,
-    isOverlayDiffEnabled,
-    setIsOverlayDiffEnabled,
-    layers,
-    toggleLayerVisibility,
-    toggleLayerLock,
+    updateProjectSheet,
     taskPins,
     selectedPin,
     setSelectedPin,
     addTaskPin,
-    activeTool,
-    setActiveTool,
-    activeColor,
+    updateTaskPin,
+    addTaskComment,
+    isOverlayDiffEnabled,
+    setIsOverlayDiffEnabled,
+    compareRevisionDocId,
+    setCompareRevisionDocId,
+    currentUser,
+    canCurrentUser,
+    taskConfig,
   } = useApp();
 
-  const [zoomLevel, setZoomLevel] = useState(100);
-  const [showLayerDrawer, setShowLayerDrawer] = useState(false);
-  const [radialPos, setRadialPos] = useState({ x: 0, y: 0 });
-  const [isRadialOpen, setIsRadialOpen] = useState(false);
-  const canvasRef = useRef<HTMLDivElement>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const [createPinCoords, setCreatePinCoords] = useState<{ u: number; v: number; page: number } | null>(null);
+  const [newPinTitle, setNewPinTitle] = useState('');
+  const [newPinKind, setNewPinKind] = useState<'task' | 'issue'>('issue');
+  const [newPinPriority, setNewPinPriority] = useState<TaskPin['priority']>('high');
 
   const sheets = selectedProject?.sheets || [];
   const activeSheet = selectedSheet || sheets[0];
 
-  const handleCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!canvasRef.current) return;
-    const rect = canvasRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const u = Math.max(0, Math.min(1, x / rect.width));
-    const v = Math.max(0, Math.min(1, y / rect.height));
+  if (!activeSheet || !selectedProject) {
+    return (
+      <div className="min-h-screen bg-[#FAF6F0] flex flex-col items-center justify-center p-6">
+        <p className="text-sm font-bold text-[#2D261E] mb-3">No drawing sheet selected.</p>
+        <button
+          onClick={() => setCurrentView('projects')}
+          className="px-4 py-2 bg-[#F5A623] text-[#2D261E] text-xs font-bold rounded-xl"
+        >
+          Back to Projects
+        </button>
+      </div>
+    );
+  }
 
-    if (activeTool === 'task_pin') {
-      const newPin = {
-        id: `pin-${Date.now()}`,
-        taskNumber: `#TSK-${Math.floor(100 + Math.random() * 900)}`,
-        title: 'New Blueprint Coordination Item',
-        description: 'Verify dimensions and MEP routing at this coordinate.',
-        sheetId: activeSheet.id,
-        coordU: u,
-        coordV: v,
-        status: 'open' as const,
-        priority: 'high' as const,
-        category: 'Punch List' as const,
-        assignee: { name: 'Alex Miller', trade: 'Field QA' },
-        dueDate: 'Next Week',
-        commentsCount: 1,
-        photosCount: 0,
-        createdAt: 'Just now',
-      };
-      addTaskPin(newPin);
-      setSelectedPin(newPin);
-    } else {
-      // Open Radial Tool Dial on canvas click if not clicking existing pin
-      setRadialPos({ x: e.clientX, y: e.clientY });
-      setIsRadialOpen(true);
-    }
+  const sheetPins = taskPins.filter((p) => p.sheetId === activeSheet.id);
+
+  const handleUploadNewRevision = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const nextIdx = activeSheet.revisionIndex + 1;
+    const nextLabel = `Rev ${String.fromCharCode(64 + nextIdx)}`;
+    const revDocId = `doc-rev-${Date.now()}`;
+    await saveBlob(revDocId, bytes);
+
+    const prevDocId = activeSheet.documentId;
+    const updated = {
+      ...activeSheet,
+      documentId: revDocId,
+      revision: nextLabel,
+      revisionIndex: nextIdx,
+      date: new Date().toISOString().slice(0, 10),
+      revisions: [
+        ...activeSheet.revisions,
+        {
+          id: `rev-${Date.now()}`,
+          revisionIndex: nextIdx,
+          revisionLabel: nextLabel,
+          documentId: revDocId,
+          uploadedBy: currentUser.name,
+          uploadedAt: new Date().toISOString().slice(0, 10),
+          notes: `Uploaded ${file.name}`,
+        },
+      ],
+    };
+    updateProjectSheet(selectedProject.id, updated);
+    setCompareRevisionDocId(prevDocId);
+    setIsOverlayDiffEnabled(true);
+  };
+
+  const handleConfirmPin = () => {
+    if (!createPinCoords || !newPinTitle.trim()) return;
+    const prefix = newPinKind === 'issue' ? '#ISSUE' : '#TSK';
+    const pin: TaskPin = {
+      id: `pin-${Date.now()}`,
+      kind: newPinKind,
+      projectId: selectedProject.id,
+      listName: taskConfig.taskLists[0] || 'General Tasks',
+      taskNumber: `${prefix}-${Math.floor(100 + Math.random() * 899)}`,
+      title: newPinTitle.trim(),
+      description: `Anchored on ${activeSheet.sheetNumber} (${activeSheet.revision})`,
+      sheetId: activeSheet.id,
+      revisionId: activeSheet.revisions[activeSheet.revisions.length - 1]?.id,
+      pageNumber: createPinCoords.page,
+      coordU: createPinCoords.u,
+      coordV: createPinCoords.v,
+      status: 'open',
+      priority: newPinPriority,
+      category: newPinKind === 'issue' ? 'Punch List' : 'Design Modification',
+      type: activeSheet.discipline,
+      tags: [activeSheet.discipline],
+      assignee: { id: currentUser.id, name: currentUser.name, trade: currentUser.trade },
+      dueDate: '2026-12-15',
+      attachments: [],
+      comments: [],
+      activityHistory: [
+        {
+          id: `act-${Date.now()}`,
+          actorName: currentUser.name,
+          action: `Pinned ${newPinKind} onto ${activeSheet.sheetNumber}`,
+          timestamp: 'Just now',
+        },
+      ],
+      linkedDocumentIds: [activeSheet.documentId],
+      linkedTaskIds: [],
+      commentsCount: 0,
+      photosCount: 0,
+      createdAt: 'Just now',
+      updatedAt: 'Just now',
+    };
+    addTaskPin(pin);
+    setSelectedPin(pin);
+    setNewPinTitle('');
+    setCreatePinCoords(null);
   };
 
   return (
-    <div className="min-h-screen bg-[#2D261E] flex flex-col justify-between select-none relative overflow-hidden">
-      {/* Canvas Top Bar */}
-      <div className="bg-[#FAF6F0] border-b border-[#EBE4D8] px-4 py-2.5 flex items-center justify-between z-30 warm-shadow-sm">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setCurrentView('projects')}
-            className="w-9 h-9 rounded-full bg-white border border-[#EBE4D8] flex items-center justify-center text-[#2D261E] hover:bg-[#FAF6F0]"
-          >
-            <ArrowLeft size={16} />
-          </button>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-extrabold text-sm text-[#2D261E]">
-                {activeSheet.sheetNumber} — {activeSheet.title}
-              </span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#FEF6E8] text-[#D98200] border border-[#F5A623]/30">
-                {activeSheet.revision}
-              </span>
-            </div>
-            <div className="text-[10px] text-[#6E6559]">
-              Scale: {activeSheet.scale} (Calibrated) • {selectedProject?.name}
-            </div>
-          </div>
-        </div>
-
-        {/* Action Controls */}
-        <div className="flex items-center gap-2">
-          {/* Revision Overlay Diff Toggle */}
-          <button
-            onClick={() => setIsOverlayDiffEnabled(!isOverlayDiffEnabled)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-              isOverlayDiffEnabled
-                ? 'bg-[#E53935] text-white warm-shadow-sm ring-2 ring-[#B71C1C]'
-                : 'bg-white border border-[#EBE4D8] text-[#6E6559] hover:bg-[#FAF6F0]'
-            }`}
-          >
-            <Sliders size={14} />
-            <span>Overlay Diff</span>
-          </button>
-
-          {/* Layer Drawer Trigger */}
-          <button
-            onClick={() => setShowLayerDrawer(!showLayerDrawer)}
-            className="px-3 py-1.5 bg-white border border-[#EBE4D8] text-[#2D261E] rounded-xl text-xs font-bold flex items-center gap-1.5 hover:bg-[#FAF6F0]"
-          >
-            <Layers size={14} className="text-[#F5A623]" />
-            <span>Layers ({layers.filter((l) => l.isVisible).length})</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Sheet Tabs Bar matching Multi-Document Drawing Workspace */}
-      <div className="bg-[#FAF6F0] px-4 py-1.5 border-b border-[#EBE4D8] flex items-center gap-2 overflow-x-auto no-scrollbar z-20">
-        {sheets.map((sheet) => (
-          <button
-            key={sheet.id}
-            onClick={() => setSelectedSheet(sheet)}
-            className={`px-3 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-              activeSheet.id === sheet.id
-                ? 'bg-[#2D261E] text-white'
-                : 'bg-white border border-[#EBE4D8] text-[#6E6559] hover:bg-[#FAF6F0]'
-            }`}
-          >
-            {sheet.sheetNumber}
-          </button>
-        ))}
-      </div>
-
-      {/* Main Interactive Blueprint Canvas Viewport */}
-      <div className="flex-1 bg-[#1A1815] relative flex items-center justify-center p-4 overflow-auto">
-        {/* Architectural Drawing Sheet Surface */}
-        <div
-          ref={canvasRef}
-          onClick={handleCanvasClick}
-          className={`w-full max-w-4xl aspect-[1.414/1] bg-white rounded-lg warm-shadow-lg relative overflow-hidden transition-all cursor-crosshair ${
-            isOverlayDiffEnabled ? 'ring-4 ring-[#E53935]/40' : ''
-          }`}
-          style={{ transform: `scale(${zoomLevel / 100})`, transformOrigin: 'center center' }}
-        >
-          {/* Blueprint Grid / Architectural Cad Lines SVG Simulation */}
-          <svg className="w-full h-full pointer-events-none absolute inset-0 opacity-80" viewBox="0 0 800 565">
-            {/* Grid Lines */}
-            <defs>
-              <pattern id="cadGrid" width="40" height="40" patternUnits="userSpaceOnUse">
-                <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#EBE4D8" strokeWidth="0.5" />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#cadGrid)" />
-
-            {/* Simulated Architectural Floor Plan Walls */}
-            <g stroke="#2D261E" strokeWidth="2.5" fill="none">
-              {/* Outer perimeter walls */}
-              <rect x="60" y="60" width="680" height="445" />
-              {/* Corridor */}
-              <line x1="60" y1="200" x2="740" y2="200" />
-              <line x1="60" y1="260" x2="740" y2="260" />
-              {/* Rooms */}
-              <line x1="220" y1="60" x2="220" y2="200" />
-              <line x1="380" y1="60" x2="380" y2="200" />
-              <line x1="540" y1="60" x2="540" y2="200" />
-              <line x1="300" y1="260" x2="300" y2="505" />
-              <line x1="500" y1="260" x2="500" y2="505" />
-            </g>
-
-            {/* Structural Column Grids (A, B, C, D / 1, 2, 3, 4) */}
-            <g fill="#2D261E" fontSize="11" fontWeight="bold" fontFamily="Plus Jakarta Sans">
-              <circle cx="60" cy="40" r="12" fill="#FEF6E8" stroke="#D98200" strokeWidth="1" />
-              <text x="56" y="44">A</text>
-              <circle cx="220" cy="40" r="12" fill="#FEF6E8" stroke="#D98200" strokeWidth="1" />
-              <text x="216" y="44">B</text>
-              <circle cx="380" cy="40" r="12" fill="#FEF6E8" stroke="#D98200" strokeWidth="1" />
-              <text x="376" y="44">C</text>
-              <circle cx="540" cy="40" r="12" fill="#FEF6E8" stroke="#D98200" strokeWidth="1" />
-              <text x="536" y="44">D</text>
-            </g>
-
-            {/* Calibrated Dimension Lines */}
-            <g stroke="#F5A623" strokeWidth="1.2" fill="#F5A623">
-              <line x1="60" y1="80" x2="220" y2="80" markerStart="url(#arrow)" markerEnd="url(#arrow)" />
-              <text x="115" y="75" fontSize="10" fontWeight="bold">24' - 0"</text>
-            </g>
-
-            {/* Revision Diff Overlay Elements (If enabled: Old in Magenta, New in Cyan) */}
-            {isOverlayDiffEnabled && (
-              <g stroke="#E53935" strokeWidth="3" strokeDasharray="4 2">
-                {/* Changed Duct Routing */}
-                <path d="M 240 120 L 360 120 L 360 180" fill="none" />
-                <text x="250" y="112" fill="#E53935" fontSize="9" fontWeight="bold">REV C: DUCT RELOCATED</text>
-              </g>
-            )}
-
-            {/* Title Block in Bottom Right Corner */}
-            <g transform="translate(560, 430)">
-              <rect width="180" height="75" fill="#FAF6F0" stroke="#2D261E" strokeWidth="1.5" />
-              <text x="10" y="20" fontSize="10" fontWeight="bold" fill="#2D261E">WARM PAPER PROJECTS</text>
-              <text x="10" y="38" fontSize="12" fontWeight="800" fill="#2D261E">{activeSheet.sheetNumber}</text>
-              <text x="10" y="52" fontSize="9" fill="#6E6559">{activeSheet.title}</text>
-              <text x="10" y="66" fontSize="8" fill="#9C9184">REV: {activeSheet.revision} • 2026-11-22</text>
-            </g>
-          </svg>
-
-          {/* Spatial Task Pins dropped onto Drawing Coordinates */}
-          {taskPins.map((pin) => (
-            <PinMarker
-              key={pin.id}
-              pin={pin}
-              isSelected={selectedPin?.id === pin.id}
-              onSelect={(p) => setSelectedPin(p)}
-            />
+    <div className="min-h-screen flex flex-col bg-[#25201A]">
+      {/* Engineering Sheet Switcher & Revision Strip */}
+      <div className="bg-[#FAF6F0] border-b border-[#EBE4D8] px-3 py-1.5 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {sheets.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => setSelectedSheet(s)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                s.id === activeSheet.id
+                  ? 'bg-[#2D261E] text-white'
+                  : 'bg-white border border-[#EBE4D8] text-[#6E6559]'
+              }`}
+            >
+              {s.sheetNumber} ({s.revision})
+            </button>
           ))}
         </div>
-      </div>
 
-      {/* Floating Canvas Radial Dial (Stylus Quick Switcher) */}
-      <RadialToolDial
-        isOpen={isRadialOpen}
-        onClose={() => setIsRadialOpen(false)}
-        position={radialPos}
-        activeTool={activeTool}
-        onSelectTool={(tool) => setActiveTool(tool)}
-      />
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Revision Comparison Picker */}
+          {activeSheet.revisions.length > 1 && (
+            <button
+              onClick={() => {
+                const prior = activeSheet.revisions[activeSheet.revisions.length - 2];
+                setCompareRevisionDocId(prior?.documentId || null);
+                setIsOverlayDiffEnabled(!isOverlayDiffEnabled);
+              }}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 border ${
+                isOverlayDiffEnabled
+                  ? 'bg-[#E53935] text-white border-[#B71C1C]'
+                  : 'bg-white border-[#EBE4D8] text-[#2D261E]'
+              }`}
+            >
+              <GitCompare size={13} />
+              <span>{isOverlayDiffEnabled ? 'Diff Active' : 'Compare Revisions'}</span>
+            </button>
+          )}
 
-      {/* Bottom Floating Canvas Toolbar */}
-      <div className="bg-[#FAF6F0] border-t border-[#EBE4D8] p-3 flex items-center justify-between z-30">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setActiveTool('pen')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-              activeTool === 'pen' ? 'bg-[#F5A623] text-[#2D261E] warm-shadow-sm' : 'bg-white border border-[#EBE4D8] text-[#6E6559]'
-            }`}
-          >
-            <span>Pen (16ms)</span>
-          </button>
-          <button
-            onClick={() => setActiveTool('measure_len')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-              activeTool === 'measure_len' ? 'bg-[#F5A623] text-[#2D261E] warm-shadow-sm' : 'bg-white border border-[#EBE4D8] text-[#6E6559]'
-            }`}
-          >
-            <Ruler size={14} />
-            <span>Measure</span>
-          </button>
-          <button
-            onClick={() => setActiveTool('task_pin')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-              activeTool === 'task_pin' ? 'bg-[#F5A623] text-[#2D261E] warm-shadow-sm' : 'bg-white border border-[#EBE4D8] text-[#6E6559]'
-            }`}
-          >
-            <MapPin size={14} />
-            <span>Drop Pin</span>
-          </button>
-        </div>
+          {/* Upload New Revision */}
+          {canCurrentUser('drawing.upload') && (
+            <label className="px-2.5 py-1 rounded-lg bg-[#FEF6E8] border border-[#F5A623]/40 text-[#D98200] text-[11px] font-bold flex items-center gap-1 cursor-pointer">
+              <Upload size={13} />
+              <span>New Rev</span>
+              <input type="file" accept="application/pdf" className="hidden" onChange={handleUploadNewRevision} />
+            </label>
+          )}
 
-        {/* Zoom Controls */}
-        <div className="flex items-center gap-2 bg-white px-3 py-1 rounded-xl border border-[#EBE4D8]">
-          <button
-            onClick={() => setZoomLevel((z) => Math.max(50, z - 15))}
-            className="text-[#6E6559] hover:text-[#2D261E]"
-          >
-            <ZoomOut size={16} />
-          </button>
-          <span className="text-xs font-bold text-[#2D261E] min-w-[45px] text-center">
-            {zoomLevel}%
-          </span>
-          <button
-            onClick={() => setZoomLevel((z) => Math.min(250, z + 15))}
-            className="text-[#6E6559] hover:text-[#2D261E]"
-          >
-            <ZoomIn size={16} />
-          </button>
+          {/* Linked Drawing Hyperlink Quick Jump */}
+          {activeSheet.hyperlinks && activeSheet.hyperlinks.length > 0 && (
+            <button
+              onClick={() => {
+                const target = sheets.find((s) => s.id === activeSheet.hyperlinks![0].targetSheetId);
+                if (target) setSelectedSheet(target);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-[#E3F2FD] text-[#1E88E5] text-[11px] font-bold"
+            >
+              Jump: {activeSheet.hyperlinks[0].label}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Multi-Layer Management Drawer */}
-      {showLayerDrawer && (
-        <div className="absolute right-0 top-0 bottom-0 w-80 bg-white border-l border-[#EBE4D8] warm-shadow-lg z-40 p-4 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between pb-3 border-b border-[#F3EDE4] mb-3">
-              <h3 className="font-extrabold text-sm text-[#2D261E] flex items-center gap-2">
-                <Layers size={16} className="text-[#F5A623]" />
-                <span>Markup Layers</span>
+      {/* Main Collaborative PDF Canvas */}
+      <div className="flex-1 relative">
+        <PdfViewerCanvas
+          documentId={activeSheet.documentId}
+          title={`${activeSheet.sheetNumber} — ${activeSheet.title} (${activeSheet.revision})`}
+          isBlueprintMode={true}
+          sheetId={activeSheet.id}
+          revisionId={activeSheet.revisions[activeSheet.revisions.length - 1]?.id}
+          compareDocId={compareRevisionDocId}
+          pins={sheetPins}
+          onSelectPin={(p) => setSelectedPin(p)}
+          onDropPin={(u, v, page) => setCreatePinCoords({ u, v, page })}
+          onBack={() => setCurrentView('projects')}
+          initialEditMode={true}
+          onOpenAiAssist={() => setAiOpen(true)}
+        />
+      </div>
+
+      {/* Create Pin Modal */}
+      {createPinCoords && (
+        <div className="fixed inset-0 z-50 bg-[#2D261E]/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-[#EBE4D8] warm-shadow-lg w-full max-w-sm p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-extrabold text-sm text-[#2D261E] flex items-center gap-1.5">
+                <MapPin size={16} className="text-[#F5A623]" /> Drop Location Pin
               </h3>
-              <button
-                onClick={() => setShowLayerDrawer(false)}
-                className="text-xs text-[#9C9184] hover:text-[#2D261E]"
-              >
-                Close
+              <button onClick={() => setCreatePinCoords(null)} className="text-[#9C9184]">
+                <X size={16} />
               </button>
             </div>
-
-            <div className="space-y-2.5">
-              {layers.map((layer) => (
-                <div
-                  key={layer.id}
-                  className="p-3 rounded-2xl bg-[#FAF6F0] border border-[#EBE4D8] flex items-center justify-between"
+            <div className="flex gap-2">
+              {(['issue', 'task'] as const).map((k) => (
+                <button
+                  key={k}
+                  onClick={() => setNewPinKind(k)}
+                  className={`flex-1 py-1.5 rounded-xl text-xs font-bold capitalize ${
+                    newPinKind === k ? 'bg-[#F5A623] text-[#2D261E]' : 'bg-[#FAF6F0] text-[#6E6559]'
+                  }`}
                 >
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="w-3.5 h-3.5 rounded-full"
-                      style={{ backgroundColor: layer.color }}
-                    ></div>
-                    <div>
-                      <div className="font-bold text-xs text-[#2D261E]">{layer.name}</div>
-                      <div className="text-[10px] text-[#6E6559]">{layer.authorName}</div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => toggleLayerLock(layer.id)}
-                      className="p-1 text-[#6E6559] hover:text-[#2D261E]"
-                    >
-                      {layer.isLocked ? <Lock size={14} /> : <Unlock size={14} />}
-                    </button>
-                    <button
-                      onClick={() => toggleLayerVisibility(layer.id)}
-                      className="p-1 text-[#6E6559] hover:text-[#2D261E]"
-                    >
-                      {layer.isVisible ? <Eye size={14} className="text-[#F5A623]" /> : <EyeOff size={14} />}
-                    </button>
-                  </div>
-                </div>
+                  {k}
+                </button>
               ))}
             </div>
+            <input
+              type="text"
+              value={newPinTitle}
+              onChange={(e) => setNewPinTitle(e.target.value)}
+              placeholder="Title (e.g. Relocate Sprinkler Head)"
+              className="w-full px-3 py-2 bg-[#FAF6F0] border border-[#EBE4D8] rounded-xl text-xs font-semibold"
+            />
+            <select
+              value={newPinPriority}
+              onChange={(e) => setNewPinPriority(e.target.value as TaskPin['priority'])}
+              className="w-full px-3 py-2 bg-[#FAF6F0] border border-[#EBE4D8] rounded-xl text-xs font-semibold"
+            >
+              <option value="low">Low Priority</option>
+              <option value="medium">Medium Priority</option>
+              <option value="high">High Priority</option>
+              <option value="critical">Critical / Safety</option>
+            </select>
+            <button
+              onClick={handleConfirmPin}
+              className="w-full py-2.5 bg-[#F5A623] text-[#2D261E] text-xs font-extrabold rounded-xl"
+            >
+              Save Pin on {activeSheet.sheetNumber}
+            </button>
           </div>
-
-          <button className="w-full py-2.5 bg-[#F2EDE4] hover:bg-[#E8E0D2] text-[#2D261E] text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-all">
-            <Plus size={14} />
-            <span>Add New Layer</span>
-          </button>
         </div>
       )}
 
-      {/* Selected Task Pin Detail Inspector Drawer */}
+      {/* Selected Pin Discussion & Attachments Inspector */}
       {selectedPin && (
-        <div className="absolute left-4 bottom-16 w-80 bg-white rounded-3xl p-4 border border-[#EBE4D8] warm-shadow-lg z-40 animate-fade-in">
-          <div className="flex items-center justify-between mb-2">
-            <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-[#FEF6E8] text-[#D98200] border border-[#F5A623]/30">
-              {selectedPin.taskNumber}
+        <div className="fixed right-3 bottom-16 z-40 w-80 max-w-[92vw] bg-white rounded-3xl border border-[#EBE4D8] warm-shadow-lg p-4 flex flex-col gap-3 max-h-[68vh]">
+          <div className="flex items-center justify-between">
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-[#FEF6E8] text-[#D98200] border border-[#F5A623]/30">
+              {selectedPin.taskNumber} • {selectedPin.kind.toUpperCase()}
             </span>
-            <button
-              onClick={() => setSelectedPin(null)}
-              className="text-xs text-[#9C9184] hover:text-[#2D261E]"
-            >
+            <button onClick={() => setSelectedPin(null)} className="text-xs text-[#9C9184]">
               ✕
             </button>
           </div>
-          <h4 className="font-bold text-sm text-[#2D261E] mb-1">{selectedPin.title}</h4>
-          <p className="text-xs text-[#6E6559] mb-3">{selectedPin.description}</p>
-          <div className="flex items-center justify-between text-xs text-[#6E6559] pt-2 border-t border-[#F3EDE4]">
-            <span>Assignee: <strong>{selectedPin.assignee.name}</strong></span>
-            <span className="font-bold text-[#E53935] capitalize">{selectedPin.priority}</span>
+
+          <div>
+            <h4 className="font-extrabold text-sm text-[#2D261E]">{selectedPin.title}</h4>
+            <p className="text-xs text-[#6E6559] mt-0.5">{selectedPin.description}</p>
           </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              value={selectedPin.status}
+              onChange={(e) => updateTaskPin(selectedPin.id, { status: e.target.value })}
+              className="flex-1 px-2.5 py-1.5 bg-[#FAF6F0] border border-[#EBE4D8] rounded-xl text-xs font-bold"
+            >
+              {taskConfig.statuses.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {st.label}
+                </option>
+              ))}
+            </select>
+            <label className="px-2.5 py-1.5 bg-[#FAF6F0] border border-[#EBE4D8] rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer">
+              <Paperclip size={12} /> Photo
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const r = new FileReader();
+                  r.onload = () => {
+                    if (typeof r.result === 'string') {
+                      updateTaskPin(selectedPin.id, {
+                        photosCount: selectedPin.photosCount + 1,
+                        attachments: [
+                          ...selectedPin.attachments,
+                          {
+                            id: `att-${Date.now()}`,
+                            name: file.name,
+                            mimeType: file.type,
+                            size: `${Math.round(file.size / 1024)} KB`,
+                            dataUrl: r.result,
+                            isPhoto: true,
+                            createdAt: 'Just now',
+                          },
+                        ],
+                      });
+                    }
+                  };
+                  r.readAsDataURL(file);
+                }}
+              />
+            </label>
+          </div>
+
+          {selectedPin.attachments.length > 0 && (
+            <div className="flex gap-2 overflow-x-auto">
+              {selectedPin.attachments.map((att) => (
+                <img
+                  key={att.id}
+                  src={att.dataUrl}
+                  alt={att.name}
+                  className="w-16 h-16 rounded-xl object-cover border border-[#EBE4D8]"
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Threaded Comments */}
+          <div className="flex-1 overflow-y-auto space-y-2 border-t border-[#F3EDE4] pt-2">
+            {selectedPin.comments.length === 0 ? (
+              <p className="text-[11px] text-[#9C9184]">No comments yet. Use @name to mention teammates.</p>
+            ) : (
+              selectedPin.comments.map((c) => (
+                <div key={c.id} className="p-2 bg-[#FAF6F0] rounded-xl text-xs">
+                  <div className="font-bold text-[#2D261E]">{c.authorName}</div>
+                  <div className="text-[#6E6559]">{c.body}</div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {canCurrentUser('comment.post') && (
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+                placeholder="Reply or @mention..."
+                className="flex-1 px-3 py-1.5 bg-[#FAF6F0] border border-[#EBE4D8] rounded-xl text-xs"
+              />
+              <button
+                onClick={() => {
+                  if (!commentText.trim()) return;
+                  const mentions = Array.from(commentText.matchAll(/@([A-Za-z]+(?:\s[A-Za-z]+)?)/g)).map(
+                    (m) => m[1]
+                  );
+                  addTaskComment(selectedPin.id, {
+                    authorId: currentUser.id,
+                    authorName: currentUser.name,
+                    body: commentText.trim(),
+                    mentions,
+                  });
+                  setCommentText('');
+                }}
+                className="p-2 bg-[#F5A623] text-[#2D261E] rounded-xl"
+              >
+                <Send size={14} />
+              </button>
+            </div>
+          )}
         </div>
       )}
+
+      <AiAssistantModal
+        isOpen={aiOpen}
+        onClose={() => setAiOpen(false)}
+        documentId={activeSheet.documentId}
+      />
     </div>
   );
 };
-
