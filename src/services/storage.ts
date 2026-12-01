@@ -98,17 +98,17 @@ export async function saveAndExportFile(
     const result = await Filesystem.writeFile({
       path: filename,
       data: base64,
-      directory: Directory.Documents,
+      directory: Directory.Cache,
       recursive: true,
     });
     try {
       await Share.share({
         title: filename,
         url: result.uri,
-        dialogTitle: `Share or Save ${filename}`,
+        dialogTitle: `Save or Open ${filename}`,
       });
     } catch {
-      // User dismissed share sheet; file is still saved in Documents
+      // User dismissed share sheet; cached file remains available
     }
     return { exportedTo: result.uri };
   }

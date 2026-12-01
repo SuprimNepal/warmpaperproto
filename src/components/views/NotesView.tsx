@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Search, Plus } from 'lucide-react';
+import { Search, Plus, Trash2 } from 'lucide-react';
 import type { StickyNote } from '../../types/note';
 
 export const NotesView: React.FC = () => {
-  const { stickyNotes, addStickyNote } = useApp();
+  const { stickyNotes, addStickyNote, deleteStickyNote } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -77,7 +77,19 @@ export const NotesView: React.FC = () => {
             )}`}
           >
             <div>
-              <h3 className="font-extrabold text-sm mb-2 text-[#2D261E]">{note.title}</h3>
+              <div className="flex items-start justify-between gap-2 mb-2">
+                <h3 className="font-extrabold text-sm text-[#2D261E]">{note.title}</h3>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    deleteStickyNote(note.id);
+                  }}
+                  title="Delete Note"
+                  className="p-1 text-[#6E6559] hover:text-[#E53935] rounded-lg"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
               <ul className="text-xs space-y-1 font-medium text-[#2D261E]/80">
                 {note.bullets.map((b, idx) => (
                   <li key={idx} className="flex items-start gap-1.5">

@@ -316,57 +316,71 @@ export const PdfViewerCanvas: React.FC<PdfViewerCanvasProps> = ({
     };
   }, [compareDocId, isOverlayDiffEnabled]);
 
-  // Render active page to high-DPI canvas
+  // Render active page to high-DPI canvas with safe task cancellation
   useEffect(() => {
     let cancelled = false;
+    let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
     (async () => {
       if (!pdfDoc || !mainCanvasRef.current) return;
-      const page = await pdfDoc.getPage(Math.min(currentPage, pdfDoc.numPages));
-      if (cancelled) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-      const viewport = page.getViewport({ scale: zoom });
-      const renderViewport = page.getViewport({ scale: zoom * dpr });
-      const canvas = mainCanvasRef.current;
-      canvas.width = Math.floor(renderViewport.width);
-      canvas.height = Math.floor(renderViewport.height);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
-      setPageSize({ width: Math.floor(viewport.width), height: Math.floor(viewport.height) });
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
+      try {
+        const page = await pdfDoc.getPage(Math.min(currentPage, pdfDoc.numPages));
+        if (cancelled) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        const viewport = page.getViewport({ scale: zoom });
+        const renderViewport = page.getViewport({ scale: zoom * dpr });
+        const canvas = mainCanvasRef.current;
+        canvas.width = Math.floor(renderViewport.width);
+        canvas.height = Math.floor(renderViewport.height);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+        setPageSize({ width: Math.floor(viewport.width), height: Math.floor(viewport.height) });
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        renderTask = page.render({ canvasContext: ctx, viewport: renderViewport });
+        await renderTask.promise;
+      } catch {
+        // Ignore expected RenderingCancelledException on rapid zoom/page flips
+      }
     })();
     return () => {
       cancelled = true;
+      renderTask?.cancel();
     };
   }, [pdfDoc, currentPage, zoom]);
 
   // Render overlay diff canvas if enabled
   useEffect(() => {
     let cancelled = false;
+    let cmpTask: { cancel: () => void; promise: Promise<void> } | null = null;
     (async () => {
       if (!comparePdfDoc || !compareCanvasRef.current || !isOverlayDiffEnabled) return;
-      const page = await comparePdfDoc.getPage(Math.min(currentPage, comparePdfDoc.numPages));
-      if (cancelled) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
-      const viewport = page.getViewport({ scale: zoom });
-      const renderViewport = page.getViewport({ scale: zoom * dpr });
-      const canvas = compareCanvasRef.current;
-      canvas.width = Math.floor(renderViewport.width);
-      canvas.height = Math.floor(renderViewport.height);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
-      // Chromatic tint pass for old revision (Magenta/Red channel highlight)
-      ctx.globalCompositeOperation = 'source-atop';
-      ctx.fillStyle = 'rgba(229, 57, 53, 0.45)';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.globalCompositeOperation = 'source-over';
+      try {
+        const page = await comparePdfDoc.getPage(Math.min(currentPage, comparePdfDoc.numPages));
+        if (cancelled) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+        const viewport = page.getViewport({ scale: zoom });
+        const renderViewport = page.getViewport({ scale: zoom * dpr });
+        const canvas = compareCanvasRef.current;
+        canvas.width = Math.floor(renderViewport.width);
+        canvas.height = Math.floor(renderViewport.height);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        cmpTask = page.render({ canvasContext: ctx, viewport: renderViewport });
+        await cmpTask.promise;
+        // Chromatic tint pass for old revision (Magenta/Red channel highlight)
+        ctx.globalCompositeOperation = 'source-atop';
+        ctx.fillStyle = 'rgba(229, 57, 53, 0.45)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.globalCompositeOperation = 'source-over';
+      } catch {
+        // Ignore cancellation
+      }
     })();
     return () => {
       cancelled = true;
+      cmpTask?.cancel();
     };
   }, [comparePdfDoc, currentPage, zoom, isOverlayDiffEnabled]);
 
@@ -1070,7 +1084,7 @@ export const PdfViewerCanvas: React.FC<PdfViewerCanvasProps> = ({
       />
 
       {/* Top Studio Header */}
-      <div className="bg-white/95 backdrop-blur-sm border-b border-[#EBE4D8] px-3 py-2 flex items-center justify-between gap-2 z-30 warm-shadow-sm">
+      <div className="bg-white/95 backdrop-blur-sm border-b border-[#EBE4D8] px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-30 warm-shadow-sm">
         <div className="flex items-center gap-2 min-w-0">
           {onBack && (
             <button
@@ -1121,7 +1135,7 @@ export const PdfViewerCanvas: React.FC<PdfViewerCanvasProps> = ({
         )}
 
         {/* Top utility icons */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
           <button
             onClick={() => undoAnnotation(documentId)}
             disabled={!canUndo}
@@ -2023,6 +2037,13 @@ export const PdfViewerCanvas: React.FC<PdfViewerCanvasProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setViewMode(viewMode === 'single' ? 'continuous' : 'single')}
+              className="hidden sm:flex px-2.5 py-1.5 rounded-xl bg-[#FAF6F0] border border-[#EBE4D8] text-[11px] font-bold capitalize"
+              title="Toggle Reading Mode Layout"
+            >
+              {viewMode}
+            </button>
             <button
               onClick={() => {
                 const modes: ('paper' | 'light' | 'sepia' | 'blueprint' | 'night')[] = [

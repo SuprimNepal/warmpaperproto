@@ -13,6 +13,8 @@ dist-ssr
 *.local
 *.keystore
 *.jks
+*.apk
+*.aab
 android/keystore.properties
 
 # Editor directories and files
